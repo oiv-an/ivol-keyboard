@@ -239,55 +239,68 @@ object IvolLanguages {
         }
     }
 
-    // ---------------- extended Russian dictionary (optional) ----------------
-    // Helium314/aosp-dictionaries main_ru__experimental (Leipzig corpora, CC BY 4.0):
-    // 1.54M words + bigrams instead of 220k in the built-in main_ru. Mirrored to [DICT_TAG].
-    // Saved as the cached "main:ru" word list, so BinaryDictionaryGetter uses it instead of
-    // the built-in resource while the file exists.
+    // ---------------- extended dictionaries (optional, Russian + English) ----------------
+    // Helium314/aosp-dictionaries *__experimental word lists (Leipzig corpora, CC BY 4.0),
+    // mirrored to [DICT_TAG]:
+    //  ru: main_ru__experimental    -> 1.54M words + bigrams instead of 220k in the built-in main_ru;
+    //  en: main_en_us__experimental -> 280k words + bigrams instead of 160k in the built-in main_en.
+    // Saved as the cached "main:<lang>" word list (dir <lang>, matches every country variant), so
+    // BinaryDictionaryGetter uses it instead of the built-in resource while the file exists.
 
-    private const val RU_EXT_KEY = "ru_extended"
-    private const val KEY_RU_EXT = "ru_extended_on"
-    private val RU_EXT = Dict("main_ru_extended", 14537616L,
-        "806243bb3b799ef89c3aa1a147b5d12d2ec19271c6b3c0bbff7147af14c14c01")
+    class ExtDict(val lang: String, val dict: Dict, val prefKey: String,
+                  val summary: String, val title: String)
 
-    private fun ruExtTarget(ctx: Context): File = File(DictionaryInfoUtils.getCacheFileName(
-        BinaryDictionaryGetter.MAIN_DICTIONARY_CATEGORY + BinaryDictionaryGetter.ID_CATEGORY_SEPARATOR + "ru",
-        "ru", ctx.applicationContext))
+    @JvmField val EXTENDED: List<ExtDict> = listOf(
+        ExtDict("ru", Dict("main_ru_extended", 14537616L,
+            "806243bb3b799ef89c3aa1a147b5d12d2ec19271c6b3c0bbff7147af14c14c01"),
+            "ru_extended_on", "1,5 млн слов вместо 220 тыс.", "Дополнительный словарь: русский"),
+        ExtDict("en", Dict("main_en_extended", 2500520L,
+            "2726c2741ae6a52f8b12204c5d8d7e63bf5f6930cc794adb6c4f285e1fa912d0"),
+            "en_extended_on", "280 тыс. слов вместо 160 тыс.", "Дополнительный словарь: английский"),
+    )
 
-    @JvmStatic fun ruExtendedSize(): Long = RU_EXT.size
+    private fun ext(lang: String): ExtDict = EXTENDED.first { it.lang == lang }
+
+    private fun extKey(lang: String) = lang + "_extended"
+
+    private fun extTarget(ctx: Context, lang: String): File = File(DictionaryInfoUtils.getCacheFileName(
+        BinaryDictionaryGetter.MAIN_DICTIONARY_CATEGORY + BinaryDictionaryGetter.ID_CATEGORY_SEPARATOR + lang,
+        lang, ctx.applicationContext))
 
     /** The switch state the user chose (download may still be running or have failed). */
-    @JvmStatic fun isRuExtendedOn(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_RU_EXT, false)
+    @JvmStatic fun isExtendedOn(ctx: Context, lang: String): Boolean =
+        prefs(ctx).getBoolean(ext(lang).prefKey, false)
 
-    @JvmStatic fun isRuExtendedInstalled(ctx: Context): Boolean {
-        val f = ruExtTarget(ctx)
-        return f.isFile && f.length() == RU_EXT.size
+    @JvmStatic fun isExtendedInstalled(ctx: Context, lang: String): Boolean {
+        val f = extTarget(ctx, lang)
+        return f.isFile && f.length() == ext(lang).dict.size
     }
 
-    @JvmStatic fun ruExtendedStatus(ctx: Context): String {
-        progress[RU_EXT_KEY]?.let { return "скачиваю: $it%" }
-        errors[RU_EXT_KEY]?.let { return "$it — нажми, чтобы повторить" }
-        if (isRuExtendedInstalled(ctx)) return "включён: 1,5 млн слов вместо 220 тыс. (${mb(RU_EXT.size)})"
-        return "1,5 млн слов вместо 220 тыс., ${mb(RU_EXT.size)} — включи, чтобы скачать"
+    @JvmStatic fun extendedStatus(ctx: Context, lang: String): String {
+        val e = ext(lang)
+        progress[extKey(lang)]?.let { return "скачиваю: $it%" }
+        errors[extKey(lang)]?.let { return "$it — нажми, чтобы повторить" }
+        if (isExtendedInstalled(ctx, lang)) return "включён: ${e.summary} (${mb(e.dict.size)})"
+        return "${e.summary}, ${mb(e.dict.size)} — включи, чтобы скачать"
     }
 
-    @JvmStatic fun setRuExtended(ctx: Context, on: Boolean) {
+    @JvmStatic fun setExtended(ctx: Context, lang: String, on: Boolean) {
         val app = ctx.applicationContext
-        prefs(app).edit().putBoolean(KEY_RU_EXT, on).apply()
+        prefs(app).edit().putBoolean(ext(lang).prefKey, on).apply()
         if (on) {
-            if (!isRuExtendedInstalled(app)) retryRuExtended(app)
+            if (!isExtendedInstalled(app, lang)) retryExtended(app, lang)
         } else {
-            errors.remove(RU_EXT_KEY)
-            if (ruExtTarget(app).delete()) reloadKeyboardDictionaries(app)
+            errors.remove(extKey(lang))
+            if (extTarget(app, lang).delete()) reloadKeyboardDictionaries(app)
         }
         notifyChanged()
     }
 
-    @JvmStatic fun retryRuExtended(ctx: Context) {
+    @JvmStatic fun retryExtended(ctx: Context, lang: String) {
         val app = ctx.applicationContext
-        startDownload(app, RU_EXT_KEY, RU_EXT, ruExtTarget(app)) {
+        startDownload(app, extKey(lang), ext(lang).dict, extTarget(app, lang)) {
             // Switched off while downloading: drop the file again.
-            if (!isRuExtendedOn(app) && ruExtTarget(app).delete()) reloadKeyboardDictionaries(app)
+            if (!isExtendedOn(app, lang) && extTarget(app, lang).delete()) reloadKeyboardDictionaries(app)
         }
     }
 

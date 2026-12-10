@@ -396,6 +396,11 @@ public final class Suggest {
             "ые", "ие", "ого", "его", "ому", "ему", "ом", "ам", "ям", "ами", "ями", "ах",
             "ях", "ов", "ев", "ей", "ую", "юю", "ся", "сь"};
 
+    // English forms: "unfollowed" must not become "un followed" when "unfollow" is known.
+    private static final String[] IVOL_EN_ENDINGS = {
+            "", "s", "es", "ed", "d", "ing", "er", "ers", "est", "ly", "y", "e", "ion", "ions",
+            "ment", "ments", "ness", "able", "ful"};
+
     /**
      * True if the word looks like an inflected form of a dictionary word whose stem runs past
      * the split point: some "stem + ending" (stem = word minus 1..3 last letters, at least two
@@ -408,7 +413,8 @@ public final class Suggest {
             final int stemLength = n - cut;
             if (stemLength < minStem) break;
             final String stem = lower.substring(0, stemLength);
-            for (final String ending : IVOL_RU_ENDINGS) {
+            final String[] endings = lower.charAt(0) < 0x0400 ? IVOL_EN_ENDINGS : IVOL_RU_ENDINGS;
+            for (final String ending : endings) {
                 final String candidate = stem + ending;
                 if (candidate.equals(lower)) continue;
                 if (mDictionaryFacilitator.getMaxFrequencyOfWord(candidate)
