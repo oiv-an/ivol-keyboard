@@ -1198,6 +1198,15 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         setNeutralSuggestionStrip();
     }
 
+    // IVOL: cursor positions produced by the current dictation (start + every voice edit).
+    private final java.util.ArrayDeque<Integer> mIvolVoiceCursor = new java.util.ArrayDeque<>();
+
+    public void ivolVoiceMarkCursor(final boolean reset) {
+        if (reset) mIvolVoiceCursor.clear();
+        mIvolVoiceCursor.addLast(mInputLogic.mConnection.getExpectedSelectionStart());
+        while (mIvolVoiceCursor.size() > 32) mIvolVoiceCursor.removeFirst();
+    }
+
     /**
      * IVOL: voice edit through RichInputConnection so LatinIME treats the cursor move as its own
      * (otherwise onUpdateSelection restarts suggestions on the last word and the next commit
@@ -1213,6 +1222,7 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
             c.finishComposingText();
             if (deleteBefore > 0) {
                 c.deleteTextBeforeCursor(deleteBefore);
+                ivolVoiceMarkCursor(false); // some apps report the intermediate cursor too
             }
             if (insert != null && !insert.isEmpty()) {
                 c.commitText(insert, 1);
@@ -1220,6 +1230,7 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         } finally {
             c.endBatchEdit();
         }
+        ivolVoiceMarkCursor(false);
         // IVOL: the word the user was typing before the mic is gone, so drop its suggestions
         // (otherwise the strip keeps showing it while dictating).
         setNeutralSuggestionStrip();
@@ -1285,6 +1296,17 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         // not attempt recorrection. This is true even with a hardware keyboard connected: if the
         // view is not displayed we have no means of showing suggestions anyway, and if it is then
         // we want to show suggestions anyway.
+        // IVOL: the user tapped / edited the field while dictating -> stop dictation, otherwise the
+        // live text is re-inserted at the new cursor (duplicated dictation).
+        // Our own voice edits are recognized by the cursor positions they produced (updates may
+        // arrive late and out of order, so a plain "expected selection" check is not enough).
+        if (com.android.inputmethod.latin.ivol.GigaAmVoice.isActive()
+                && !mIvolVoiceCursor.contains(-1)
+                && (newSelStart != newSelEnd || !mIvolVoiceCursor.contains(newSelStart))) {
+            Log.i(TAG, "IVOL voice: external cursor move " + newSelStart + "/" + newSelEnd
+                    + " ours=" + mIvolVoiceCursor);
+            com.android.inputmethod.latin.ivol.GigaAmVoice.onExternalSelectionChange();
+        }
         final SettingsValues settingsValues = mSettings.getCurrent();
         if (isInputViewShown()
                 && mInputLogic.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd,

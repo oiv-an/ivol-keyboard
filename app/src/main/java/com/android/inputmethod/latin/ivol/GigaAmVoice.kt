@@ -120,6 +120,9 @@ object GigaAmVoice {
     /** Tap-to-talk session is recording (finger released after a quick tap): locks all keys except mic / space (= finish). */
     @JvmStatic fun isToggleSession() = toggleSession && state == State.RECORDING
 
+    /** Dictation in progress (recording or final recognition pending). */
+    @JvmStatic fun isActive() = state == State.RECORDING || state == State.TRANSCRIBING
+
     /** Switch the current recording session into hands-free tap-to-talk mode after a quick tap on the mic key. */
     @JvmStatic fun enterToggleSession() {
         if (state == State.RECORDING && !toggleSession) {
@@ -326,6 +329,26 @@ object GigaAmVoice {
         if (state == State.RECORDING) onRelease(service)
     }
 
+    /**
+     * The cursor / text was changed by the user (tap in the field, edit), not by us: stop dictation.
+     * Text already shown live stays where it is; late results are dropped so they are not inserted
+     * a second time at the new cursor position (duplicated dictation).
+     */
+    @JvmStatic fun onExternalSelectionChange() {
+        if (state != State.RECORDING && state != State.TRANSCRIBING) return
+        Log.i(TAG, "external selection change, state=$state emitted=${emitted.length}")
+        if (emitted.isEmpty()) {
+            // nothing in the field yet: finish normally, the result goes to the new cursor once
+            if (state == State.RECORDING) ime?.let { onRelease(it) }
+            return
+        }
+        if (state == State.RECORDING) stopRecorder()
+        session++
+        emitted = ""
+        setState(State.IDLE)
+        scheduleRelease()
+    }
+
     /** Drop the recording (service destroyed). */
     @JvmStatic fun cancel() {
         if (state != State.RECORDING) return
@@ -461,6 +484,7 @@ object GigaAmVoice {
         try { service.ivolCommitTypedForExternalInput() } catch (e: Throwable) { Log.w(TAG, "commitTyped failed", e) }
         val ic = service.currentInputConnection ?: return
         ic.finishComposingText()
+        service.ivolVoiceMarkCursor(true)
         val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
         val prev = before.lastOrNull()
         val prevNonSpace = before.trimEnd().lastOrNull()
