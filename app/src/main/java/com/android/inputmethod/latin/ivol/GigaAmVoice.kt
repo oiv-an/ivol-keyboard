@@ -337,11 +337,8 @@ object GigaAmVoice {
     @JvmStatic fun onExternalSelectionChange() {
         if (state != State.RECORDING && state != State.TRANSCRIBING) return
         Log.i(TAG, "external selection change, state=$state emitted=${emitted.length}")
-        if (emitted.isEmpty()) {
-            // nothing in the field yet: finish normally, the result goes to the new cursor once
-            if (state == State.RECORDING) ime?.let { onRelease(it) }
-            return
-        }
+        // Stop and drop pending results: the field may have been sent / cleared (Telegram "Send"),
+        // a late result must not appear in the empty field.
         if (state == State.RECORDING) stopRecorder()
         session++
         emitted = ""
@@ -522,6 +519,12 @@ object GigaAmVoice {
         val ins = target.substring(common)
         val before = ic.getTextBeforeCursor(current.length, 0)?.toString()
         Log.i(TAG, "showText final=$final emitted='$current' fieldTail='$before' target='$target' del=$del ins='$ins'")
+        // Our text is gone and nothing is before the cursor: the message was sent / the field cleared.
+        if (current.isNotEmpty() && before.isNullOrEmpty()) {
+            Log.i(TAG, "field cleared during dictation -> stop")
+            onExternalSelectionChange()
+            return
+        }
         // If the field no longer ends with what we emitted (app changed it), do not delete anything.
         // If the field no longer ends with what we emitted (app/IME changed it), re-insert the full text.
         if (current.isEmpty() || before == current) service.ivolVoiceEdit(del, ins)
