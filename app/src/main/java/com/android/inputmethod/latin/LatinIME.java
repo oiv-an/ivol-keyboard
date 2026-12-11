@@ -1647,6 +1647,11 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
     @Override
     public void onCodeInput(final int codePoint, final int x, final int y,
             final boolean isKeyRepeat) {
+        // IVOL: Enter / Send / Search while dictating -> wait for the final text, then run it.
+        if ((codePoint == Constants.CODE_ENTER || codePoint == Constants.CODE_SHIFT_ENTER)
+                && com.android.inputmethod.latin.ivol.GigaAmVoice.deferEnter()) {
+            return;
+        }
         // TODO: this processing does not belong inside LatinIME, the caller should be doing this.
         final MainKeyboardView mainKeyboardView = mKeyboardSwitcher.getMainKeyboardView();
         // x and y include some padding, but everything down the line (especially native

@@ -742,6 +742,12 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
     // IVOL: the voice finger finished a tap-to-talk session, so its finger-up must not stop twice.
     private boolean mIvolVoiceStoppingToggle;
 
+    private boolean isOnIvolEnter(final int x, final int y) {
+        final Key key = mKeyDetector.detectHitKey(x, y);
+        return key != null && (key.getCode() == Constants.CODE_ENTER
+                || key.getCode() == Constants.CODE_SHIFT_ENTER);
+    }
+
     private boolean isOnIvolSpace(final int x, final int y) {
         final Key key = mKeyDetector.detectHitKey(x, y);
         return key != null && key.getCode() == Constants.CODE_SPACE;
@@ -771,6 +777,12 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
                     mIvolVoiceStoppingToggle = true;
                     performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
                     com.android.inputmethod.latin.ivol.GigaAmVoice.onRelease(getContext());
+                } else if (isOnIvolEnter(x, y)) {
+                    // Enter / Send / Search: finish dictation, then run the action with the text.
+                    mIvolVoicePointerId = id;
+                    mIvolVoiceStoppingToggle = true;
+                    performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+                    com.android.inputmethod.latin.ivol.GigaAmVoice.deferEnter();
                 }
             } else if ((up && id == mIvolVoicePointerId) || action == MotionEvent.ACTION_CANCEL) {
                 mIvolVoicePointerId = -1;

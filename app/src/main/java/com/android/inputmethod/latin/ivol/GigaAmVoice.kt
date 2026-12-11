@@ -279,6 +279,7 @@ object GigaAmVoice {
         }
         activeId = eng.id
         toggleSession = false
+        pendingEnter = false
         main.removeCallbacks(releaseRunnable)
         prepareInsertion()
         if (!startRecording(ctx)) return
@@ -318,8 +319,39 @@ object GigaAmVoice {
                     showText(text, true)
                     if (text.trim().length >= BACKUP_MIN_CHARS) ClipboardHistory.addDictation(text.trim())
                 }
+                firePendingEnter()
                 scheduleRelease()
             }
+        }
+    }
+
+    // main-thread only: Enter / Send / Search pressed during dictation, run it after the final text
+    private var pendingEnter = false
+
+    /**
+     * Enter / Send / Search pressed while dictating: finish recognition and press Enter right after
+     * the final text is in the field. Returns false when no dictation is active (handle normally).
+     */
+    @JvmStatic fun deferEnter(): Boolean {
+        val service = ime ?: return false
+        when (state) {
+            State.RECORDING -> { pendingEnter = true; onRelease(service) }
+            State.TRANSCRIBING -> pendingEnter = true
+            else -> return false
+        }
+        Log.i(TAG, "enter deferred, state=$state")
+        if (state == State.IDLE) firePendingEnter() // too short to recognize: just send
+        return true
+    }
+
+    private fun firePendingEnter() {
+        if (!pendingEnter) return
+        pendingEnter = false
+        val service = ime ?: return
+        main.post {
+            service.onCodeInput(com.android.inputmethod.latin.common.Constants.CODE_ENTER,
+                com.android.inputmethod.latin.common.Constants.NOT_A_COORDINATE,
+                com.android.inputmethod.latin.common.Constants.NOT_A_COORDINATE, false)
         }
     }
 
@@ -341,6 +373,7 @@ object GigaAmVoice {
         // a late result must not appear in the empty field.
         if (state == State.RECORDING) stopRecorder()
         session++
+        pendingEnter = false
         emitted = ""
         setState(State.IDLE)
         scheduleRelease()
