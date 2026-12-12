@@ -124,7 +124,7 @@ object IvolAiSuggest {
             var err: String? = null
             val t0 = System.currentTimeMillis()
             try {
-                val raw = IvolAi.quickChat(base, key, model, prompt, ctx)
+                val raw = IvolAi.quickChat(base, key, model, prompt, IvolAiPrefs.suggestUserMessage(ctx))
                 val parsed = parse(raw)
                 w = parsed.first; ph = parsed.second
                 Log.i(TAG, "[$model] ${System.currentTimeMillis() - t0} ms: $w | $ph")

@@ -399,6 +399,29 @@ class IvolSettingsActivity : Activity() {
         box.addView(note("Если модель не поддерживает размышления, оставь «не отправлять».", 0))
         conn.body.addView(cardOf(box))
 
+        val tr = section(root, "Кнопка перевода").body
+        tr.addView(cardOf(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, dp(6))
+            addView(LinearLayout(this@IvolSettingsActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(this@IvolSettingsActivity).apply {
+                    text = "Тап — перевод через нейросеть"; setTextColor(cText); textSize = 16f
+                })
+                addView(TextView(this@IvolSettingsActivity).apply {
+                    text = "Выключено — тап переводит на телефоне. Зажатие кнопки всегда даёт выбор LOCAL / LLM."
+                    setTextColor(sub); textSize = 13f
+                })
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(Switch(this@IvolSettingsActivity).apply {
+                isChecked = IvolAiPrefs.translateTapLlm(this@IvolSettingsActivity)
+                setOnCheckedChangeListener { _, on ->
+                    ap.edit().putBoolean(IvolAiPrefs.KEY_TRANSLATE_TAP_LLM, on).apply()
+                }
+            })
+        }))
+
         val wand = section(root, "Кнопки волшебной палочки").body
         wand.addView(note("У каждой кнопки свой промт: что модель делает с текстом. " +
             "Меняй под себя. Пустое поле — промт по умолчанию."))
