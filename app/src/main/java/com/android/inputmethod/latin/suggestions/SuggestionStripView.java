@@ -185,19 +185,19 @@ public final class SuggestionStripView extends RelativeLayout implements OnClick
         // slide onto one and lift. Plain tap keeps the on-device translation.
         com.android.inputmethod.latin.ivol.IvolTranslatePopup.attach(
                 findViewById(R.id.ivol_tb_translate),
-                new Runnable() {
+                ivolAfterVoice(new Runnable() {
                     @Override
                     public void run() {
                         runLocalTranslate();
                     }
-                },
-                new Runnable() {
+                }),
+                ivolAfterVoice(new Runnable() {
                     @Override
                     public void run() {
                         com.android.inputmethod.latin.ivol.ClipboardPanelView.hideCurrent();
                         runAiAction(com.android.inputmethod.latin.ivol.IvolAiPrefs.ACTION_TRANSLATE);
                     }
-                });
+                }));
         // IVOL: update icon on the right of the bar appears when GitHub has a newer release.
         mUpdateButton = findViewById(R.id.ivol_tb_update);
         com.android.inputmethod.latin.ivol.IvolUpdater.setOnAvailableChanged(new Runnable() {
@@ -670,6 +670,33 @@ public final class SuggestionStripView extends RelativeLayout implements OnClick
                     false /* isKeyRepeat */);
             return;
         }
+        // IVOL: toolbar button during dictation -> stop recording, wait for the final text,
+        // then run the button (translate / wand / copy must see the whole dictated text).
+        if (view.getId() != View.NO_ID
+                && com.android.inputmethod.latin.ivol.GigaAmVoice.deferAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        onIvolClick(view);
+                    }
+                })) {
+            return;
+        }
+        onIvolClick(view);
+    }
+
+    // IVOL: wraps an action so it runs after dictation is finished (or at once when idle).
+    private static Runnable ivolAfterVoice(final Runnable action) {
+        return new Runnable() {
+            @Override
+            public void run() {
+                if (!com.android.inputmethod.latin.ivol.GigaAmVoice.deferAction(action)) {
+                    action.run();
+                }
+            }
+        };
+    }
+
+    private void onIvolClick(final View view) {
         final int id = view.getId();
         if (id == R.id.ivol_tb_clipboard) {
             // IVOL: lit button (fresh copy) pastes at once; otherwise the history panel.

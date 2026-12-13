@@ -280,6 +280,7 @@ object GigaAmVoice {
         activeId = eng.id
         toggleSession = false
         pendingEnter = false
+        pendingAction = null
         main.removeCallbacks(releaseRunnable)
         prepareInsertion()
         if (!startRecording(ctx)) return
@@ -320,6 +321,7 @@ object GigaAmVoice {
                     if (text.trim().length >= BACKUP_MIN_CHARS) ClipboardHistory.addDictation(text.trim())
                 }
                 firePendingEnter()
+                firePendingAction()
                 scheduleRelease()
             }
         }
@@ -342,6 +344,32 @@ object GigaAmVoice {
         Log.i(TAG, "enter deferred, state=$state")
         if (state == State.IDLE) firePendingEnter() // too short to recognize: just send
         return true
+    }
+
+    // main-thread only: toolbar action (translate, wand, clipboard...) tapped during dictation
+    private var pendingAction: Runnable? = null
+
+    /**
+     * Toolbar button tapped while dictating: stop recording, wait for the final text, then run
+     * the action (so translate / AI / copy see the whole dictated text). Returns false when no
+     * dictation is active (run the action normally).
+     */
+    @JvmStatic fun deferAction(action: Runnable): Boolean {
+        val service = ime ?: return false
+        when (state) {
+            State.RECORDING -> { pendingAction = action; onRelease(service) }
+            State.TRANSCRIBING -> pendingAction = action
+            else -> return false
+        }
+        Log.i(TAG, "toolbar action deferred, state=$state")
+        if (state == State.IDLE) firePendingAction() // too short to recognize: run at once
+        return true
+    }
+
+    private fun firePendingAction() {
+        val action = pendingAction ?: return
+        pendingAction = null
+        main.post(action)
     }
 
     private fun firePendingEnter() {
@@ -374,6 +402,7 @@ object GigaAmVoice {
         if (state == State.RECORDING) stopRecorder()
         session++
         pendingEnter = false
+        pendingAction = null
         emitted = ""
         setState(State.IDLE)
         scheduleRelease()
