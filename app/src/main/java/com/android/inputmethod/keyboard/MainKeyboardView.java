@@ -748,6 +748,11 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
                 || key.getCode() == Constants.CODE_SHIFT_ENTER);
     }
 
+    private boolean isOnIvolDelete(final int x, final int y) {
+        final Key key = mKeyDetector.detectHitKey(x, y);
+        return key != null && key.getCode() == Constants.CODE_DELETE;
+    }
+
     private boolean isOnIvolSpace(final int x, final int y) {
         final Key key = mKeyDetector.detectHitKey(x, y);
         return key != null && key.getCode() == Constants.CODE_SPACE;
@@ -783,6 +788,12 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
                     mIvolVoiceStoppingToggle = true;
                     performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
                     com.android.inputmethod.latin.ivol.GigaAmVoice.deferEnter();
+                } else if (isOnIvolDelete(x, y)) {
+                    // Delete: stop dictation and keep the text.
+                    mIvolVoicePointerId = id;
+                    mIvolVoiceStoppingToggle = true;
+                    performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+                    com.android.inputmethod.latin.ivol.GigaAmVoice.stopByKey();
                 }
             } else if ((up && id == mIvolVoicePointerId) || action == MotionEvent.ACTION_CANCEL) {
                 mIvolVoicePointerId = -1;

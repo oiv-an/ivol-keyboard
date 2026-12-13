@@ -383,6 +383,19 @@ object GigaAmVoice {
         }
     }
 
+    /**
+     * Delete / Back pressed while dictating: stop recording, finish recognition, keep the text.
+     * Returns true when the key press was used to stop dictation (do not run it).
+     */
+    @JvmStatic fun stopByKey(): Boolean {
+        val service = ime ?: return false
+        return when (state) {
+            State.RECORDING -> { Log.i(TAG, "stopped by key"); onRelease(service); true }
+            State.TRANSCRIBING -> true
+            else -> false
+        }
+    }
+
     /** Keyboard hidden: finish the recording and keep the text (never drop a long dictation). */
     @JvmStatic fun onHidden() {
         val service = ime ?: return cancel()

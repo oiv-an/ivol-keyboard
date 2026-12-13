@@ -1652,6 +1652,11 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
                 && com.android.inputmethod.latin.ivol.GigaAmVoice.deferEnter()) {
             return;
         }
+        // IVOL: Delete while dictating -> just stop dictation (keep the text, delete nothing).
+        if (codePoint == Constants.CODE_DELETE
+                && com.android.inputmethod.latin.ivol.GigaAmVoice.stopByKey()) {
+            return;
+        }
         // TODO: this processing does not belong inside LatinIME, the caller should be doing this.
         final MainKeyboardView mainKeyboardView = mKeyboardSwitcher.getMainKeyboardView();
         // x and y include some padding, but everything down the line (especially native
@@ -1999,6 +2004,10 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
     // Hooks for hardware keyboard
     @Override
     public boolean onKeyDown(final int keyCode, final KeyEvent keyEvent) {
+        // IVOL: system Back while dictating -> stop recording and keep the text; Back still works.
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            com.android.inputmethod.latin.ivol.GigaAmVoice.stopByKey();
+        }
         if (mEmojiAltPhysicalKeyDetector == null) {
             mEmojiAltPhysicalKeyDetector = new EmojiAltPhysicalKeyDetector(
                     getApplicationContext().getResources());
