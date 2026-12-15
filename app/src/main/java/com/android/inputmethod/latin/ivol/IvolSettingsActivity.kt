@@ -422,6 +422,40 @@ class IvolSettingsActivity : Activity() {
             })
         }))
 
+        // Extra target languages: their flags appear in the long-press popup (model translation).
+        val langsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        langsBox.addView(label("Дополнительные языки перевода"))
+        fun langsText(): String {
+            val l = IvolAiPrefs.extraLangs(this)
+            return (if (l.isEmpty()) "не выбраны" else l.joinToString(", ") { it.flag + " " + it.label }) + "  ▾"
+        }
+        val langsView = TextView(this).apply {
+            setTextColor(accent)
+            textSize = 16f
+            setPadding(0, dp(6), 0, dp(6))
+            text = langsText()
+        }
+        langsView.setOnClickListener {
+            val all = IvolAiPrefs.TARGET_LANGS
+            val chosen = IvolAiPrefs.extraLangs(this).map { it.code }.toSet()
+            val checked = BooleanArray(all.size) { all[it].code in chosen }
+            AlertDialog.Builder(this, dialogTheme)
+                .setTitle("Дополнительные языки")
+                .setMultiChoiceItems(all.map { it.flag + "  " + it.label }.toTypedArray(), checked) { _, which, on ->
+                    checked[which] = on
+                }
+                .setPositiveButton("Готово") { _, _ ->
+                    IvolAiPrefs.setExtraLangs(this, all.filterIndexed { i, _ -> checked[i] }.map { it.code })
+                    langsView.text = langsText()
+                }
+                .setNegativeButton("Отмена", null)
+                .show()
+        }
+        langsBox.addView(langsView)
+        langsBox.addView(note("Флаги выбранных языков появятся в меню при зажатии кнопки перевода. " +
+            "Нажал на флаг — нейросеть переводит текст на этот язык.", 0))
+        tr.addView(cardOf(langsBox))
+
         val wand = section(root, "Кнопки волшебной палочки").body
         wand.addView(note("У каждой кнопки свой промт: что модель делает с текстом. " +
             "Меняй под себя. Пустое поле — промт по умолчанию."))

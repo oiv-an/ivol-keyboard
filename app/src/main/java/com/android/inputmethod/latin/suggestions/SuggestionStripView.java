@@ -197,7 +197,23 @@ public final class SuggestionStripView extends RelativeLayout implements OnClick
                         com.android.inputmethod.latin.ivol.ClipboardPanelView.hideCurrent();
                         runAiAction(com.android.inputmethod.latin.ivol.IvolAiPrefs.ACTION_TRANSLATE);
                     }
-                }));
+                }),
+                // IVOL: flags of extra target languages chosen in settings -> model translation.
+                new com.android.inputmethod.latin.ivol.IvolTranslatePopup.LangListener() {
+                    @Override
+                    public void onLang(final String code) {
+                        final com.android.inputmethod.latin.ivol.IvolAiPrefs.Action action =
+                                com.android.inputmethod.latin.ivol.IvolAiPrefs.translateToAction(code);
+                        if (action == null) return;
+                        ivolAfterVoice(new Runnable() {
+                            @Override
+                            public void run() {
+                                com.android.inputmethod.latin.ivol.ClipboardPanelView.hideCurrent();
+                                runAiAction(action);
+                            }
+                        }).run();
+                    }
+                });
         // IVOL: update icon on the right of the bar appears when GitHub has a newer release.
         mUpdateButton = findViewById(R.id.ivol_tb_update);
         com.android.inputmethod.latin.ivol.IvolUpdater.setOnAvailableChanged(new Runnable() {

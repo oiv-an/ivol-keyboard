@@ -137,6 +137,65 @@ object IvolAiPrefs {
     @JvmStatic fun translateTapLlm(ctx: Context): Boolean =
         prefs(ctx).getBoolean(KEY_TRANSLATE_TAP_LLM, false)
 
+    // ---- Extra target languages: flags in the translate long-press popup (model translation) ----
+    const val KEY_TRANSLATE_EXTRA_LANGS = "translate_extra_langs"
+
+    /** Target language: code, flag emoji, name in Russian (settings list), name for the prompt. */
+    class TargetLang(val code: String, val flag: String, val label: String, val promptName: String)
+
+    @JvmField val TARGET_LANGS = arrayOf(
+        TargetLang("en", "🇬🇧", "Английский", "английский"),
+        TargetLang("ru", "🇷🇺", "Русский", "русский"),
+        TargetLang("vi", "🇻🇳", "Вьетнамский", "вьетнамский"),
+        TargetLang("th", "🇹🇭", "Тайский", "тайский"),
+        TargetLang("zh", "🇨🇳", "Китайский (упрощённый)", "китайский (упрощённые иероглифы)"),
+        TargetLang("ja", "🇯🇵", "Японский", "японский"),
+        TargetLang("ko", "🇰🇷", "Корейский", "корейский"),
+        TargetLang("id", "🇮🇩", "Индонезийский", "индонезийский"),
+        TargetLang("ms", "🇲🇾", "Малайский", "малайский"),
+        TargetLang("hi", "🇮🇳", "Хинди", "хинди"),
+        TargetLang("ar", "🇸🇦", "Арабский", "арабский"),
+        TargetLang("tr", "🇹🇷", "Турецкий", "турецкий"),
+        TargetLang("de", "🇩🇪", "Немецкий", "немецкий"),
+        TargetLang("fr", "🇫🇷", "Французский", "французский"),
+        TargetLang("es", "🇪🇸", "Испанский", "испанский"),
+        TargetLang("it", "🇮🇹", "Итальянский", "итальянский"),
+        TargetLang("pt", "🇵🇹", "Португальский", "португальский"),
+        TargetLang("pl", "🇵🇱", "Польский", "польский"),
+        TargetLang("uk", "🇺🇦", "Украинский", "украинский"),
+        TargetLang("kk", "🇰🇿", "Казахский", "казахский"),
+        TargetLang("uz", "🇺🇿", "Узбекский", "узбекский"),
+        TargetLang("ka", "🇬🇪", "Грузинский", "грузинский"),
+        TargetLang("hy", "🇦🇲", "Армянский", "армянский"),
+        TargetLang("sr", "🇷🇸", "Сербский", "сербский"),
+        TargetLang("he", "🇮🇱", "Иврит", "иврит"),
+    )
+
+    @JvmStatic fun targetLang(code: String): TargetLang? = TARGET_LANGS.firstOrNull { it.code == code }
+
+    /** Selected extra languages, in the order of [TARGET_LANGS]. */
+    @JvmStatic fun extraLangs(ctx: Context): List<TargetLang> {
+        val saved = prefs(ctx).getString(KEY_TRANSLATE_EXTRA_LANGS, "")!!
+            .split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        return TARGET_LANGS.filter { it.code in saved }
+    }
+
+    @JvmStatic fun setExtraLangs(ctx: Context, codes: Collection<String>) {
+        prefs(ctx).edit().putString(KEY_TRANSLATE_EXTRA_LANGS, codes.joinToString(",")).apply()
+    }
+
+    /** One-off wand action: translate the text into [lang] (fixed prompt, not editable). */
+    @JvmStatic fun translateToAction(lang: TargetLang): Action = Action(
+        "translate_to_" + lang.code, lang.flag + " " + lang.label, "",
+        "Переведи текст на ${lang.promptName} язык. Если текст уже на этом языке — " +
+            "верни его без изменений, только исправь явные ошибки. " +
+            "Сохрани смысл, тон, форматирование, переносы строк и эмодзи. " +
+            "Верни только перевод, без пояснений и без кавычек."
+    )
+
+    /** Java helper: action for a language code, null if the code is unknown. */
+    @JvmStatic fun translateToAction(code: String): Action? = targetLang(code)?.let { translateToAction(it) }
+
     @JvmStatic fun suggestWords(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_SUGGEST_WORDS, false)
 
     @JvmStatic fun suggestPhrase(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_SUGGEST_PHRASE, false)

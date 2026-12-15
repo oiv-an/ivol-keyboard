@@ -30,15 +30,24 @@ class IvolTranslatePopup private constructor(
     private val anchor: View,
     private val onLocal: Runnable,
     private val onAi: Runnable,
+    private val onLang: LangListener?,
 ) {
+    /** Called with the language code when a flag (extra target language) is picked. */
+    fun interface LangListener { fun onLang(code: String) }
+
     private var popup: PopupWindow? = null
     private val cells = ArrayList<View>()
+    // Language code per cell; null for LOCAL / LLM.
+    private val cellLangs = ArrayList<String?>()
     private var selected = -1
     private var tracking = false
 
     companion object {
-        @JvmStatic fun attach(anchor: View, onLocal: Runnable, onAi: Runnable) {
-            val p = IvolTranslatePopup(anchor, onLocal, onAi)
+        @JvmStatic fun attach(anchor: View, onLocal: Runnable, onAi: Runnable) =
+            attach(anchor, onLocal, onAi, null)
+
+        @JvmStatic fun attach(anchor: View, onLocal: Runnable, onAi: Runnable, onLang: LangListener?) {
+            val p = IvolTranslatePopup(anchor, onLocal, onAi, onLang)
             anchor.setOnLongClickListener { p.show(); true }
             anchor.setOnTouchListener { _, e -> p.onTouch(e) }
         }
@@ -52,7 +61,7 @@ class IvolTranslatePopup private constructor(
         dismiss()
         val ctx = anchor.context
         val row = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = LinearLayout.VERTICAL
             setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
             background = GradientDrawable().apply {
                 cornerRadius = dp(14f).toFloat()
@@ -61,8 +70,21 @@ class IvolTranslatePopup private constructor(
             elevation = dp(8f).toFloat()
         }
         cells.clear()
-        addCell(row, R.drawable.ivol_ic_tr_local, "LOCAL")
-        addCell(row, R.drawable.ivol_ic_tr_cloud, "LLM")
+        cellLangs.clear()
+        // Cells flow into lines that fit the screen width.
+        val maxLine = anchor.resources.displayMetrics.widthPixels - dp(16f)
+        var line = newLine(row)
+        var lineW = 0
+        fun place(w: Int): LinearLayout {
+            if (lineW > 0 && lineW + w > maxLine) { line = newLine(row); lineW = 0 }
+            lineW += w
+            return line
+        }
+        addCell(place(dp(78f)), R.drawable.ivol_ic_tr_local, "LOCAL")
+        addCell(place(dp(78f)), R.drawable.ivol_ic_tr_cloud, "LLM")
+        if (onLang != null) {
+            for (lang in IvolAiPrefs.extraLangs(ctx)) addFlagCell(place(dp(60f)), lang)
+        }
         row.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         val w = row.measuredWidth
         val h = row.measuredHeight
@@ -118,6 +140,29 @@ class IvolTranslatePopup private constructor(
         })
         row.addView(cell)
         cells.add(cell)
+        cellLangs.add(null)
+    }
+
+    private fun newLine(root: LinearLayout): LinearLayout {
+        val l = LinearLayout(anchor.context).apply { orientation = LinearLayout.HORIZONTAL }
+        root.addView(l)
+        return l
+    }
+
+    /** Extra target language: only the flag, no caption (keyboard UI is icons only). */
+    private fun addFlagCell(row: LinearLayout, lang: IvolAiPrefs.TargetLang) {
+        val index = cells.size
+        val cell = TextView(anchor.context).apply {
+            text = lang.flag
+            textSize = 26f
+            gravity = Gravity.CENTER
+            contentDescription = lang.label
+            layoutParams = LinearLayout.LayoutParams(dp(60f), dp(60f))
+            setOnClickListener { fire(index) }
+        }
+        row.addView(cell)
+        cells.add(cell)
+        cellLangs.add(lang.code)
     }
 
     private fun select(i: Int) {
@@ -133,12 +178,14 @@ class IvolTranslatePopup private constructor(
 
     /** Index of the choice under the finger (screen coords), -1 if none. */
     private fun hit(rawX: Float, rawY: Float): Int {
-        val slack = dp(28f)
         val loc = IntArray(2)
-        for ((n, c) in cells.withIndex()) {
-            c.getLocationOnScreen(loc)
-            if (rawX >= loc[0] && rawX < loc[0] + c.width &&
-                rawY >= loc[1] - slack && rawY < loc[1] + c.height + slack) return n
+        // Exact hit first (several lines of cells), then with vertical slack.
+        for (slack in intArrayOf(0, dp(28f))) {
+            for ((n, c) in cells.withIndex()) {
+                c.getLocationOnScreen(loc)
+                if (rawX >= loc[0] && rawX < loc[0] + c.width &&
+                    rawY >= loc[1] - slack && rawY < loc[1] + c.height + slack) return n
+            }
         }
         return -1
     }
@@ -164,8 +211,13 @@ class IvolTranslatePopup private constructor(
     }
 
     private fun fire(i: Int) {
+        val lang = cellLangs.getOrNull(i)
         dismiss()
-        if (i == 0) onLocal.run() else onAi.run()
+        when {
+            lang != null -> onLang?.onLang(lang)
+            i == 0 -> onLocal.run()
+            else -> onAi.run()
+        }
     }
 
     private fun dismiss() {
