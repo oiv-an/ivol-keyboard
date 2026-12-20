@@ -732,8 +732,13 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
         }
         final int kx = x - getPaddingLeft();
         final int ky = y - getPaddingTop();
-        return kx >= mic.getX() && kx <= mic.getX() + mic.getWidth()
-                && ky >= mic.getY() && ky <= mic.getY() + mic.getHeight();
+        if (kx >= mic.getX() && kx <= mic.getX() + mic.getWidth()
+                && ky >= mic.getY() && ky <= mic.getY() + mic.getHeight()) {
+            return true;
+        }
+        // Key gaps / hit box edges: the key detector may resolve the touch to the mic key too.
+        final Key hit = mKeyDetector.detectHitKey(x, y);
+        return hit != null && hit.getCode() == Constants.CODE_SHORTCUT;
     }
 
     // IVOL: finger-down timestamp on the mic key to distinguish a quick tap from press-and-hold.

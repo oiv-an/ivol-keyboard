@@ -1677,7 +1677,9 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
     // completely replace #onCodeInput.
     public void onEvent(@Nonnull final Event event) {
         if (Constants.CODE_SHORTCUT == event.mKeyCode) {
-            mRichImm.switchToShortcutIme(this);
+            // IVOL: mic key always means our own dictation, never the system (Google) voice IME.
+            com.android.inputmethod.latin.ivol.GigaAmVoice.onShortcutKey(this);
+            return;
         }
         final InputTransaction completeInputTransaction =
                 mInputLogic.onCodeInput(mSettings.getCurrent(), event,

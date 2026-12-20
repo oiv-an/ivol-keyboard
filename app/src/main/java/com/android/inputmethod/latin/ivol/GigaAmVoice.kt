@@ -131,6 +131,19 @@ object GigaAmVoice {
         }
     }
 
+    /**
+     * Mic key delivered as a regular key code (touch missed the mic zone handler, strip voice key,
+     * accessibility, hardware): act as a tap-to-talk toggle instead of switching to the system voice IME.
+     */
+    @JvmStatic fun onShortcutKey(ctx: Context) {
+        Log.i(TAG, "onShortcutKey state=$state")
+        when (state) {
+            State.RECORDING -> onRelease(ctx)
+            State.IDLE -> { onPress(ctx); enterToggleSession() }
+            else -> onPress(ctx)
+        }
+    }
+
     /** Settings screen refresh callback (state / progress / install changes), main thread. */
     @JvmStatic var settingsListener: Runnable? = null
     /** Engine being downloaded right now, null if none. */
