@@ -13,3 +13,5 @@ Ivan (2026-11-29): «Вот когда какие-то такие вещи, та
 
 - Ivan gets new builds only via GitHub releases + in-app updater (`oiv-an/ivol-keyboard`, asset `ivol-keyboard-X.Y.Z.apk`, higher versionCode, shared signing key). No adb debug installs on his phone.
 - Big files (`LatinIME.java`, `MainKeyboardView.java`, `InputAttributes.java`) — edit via scripts, the editor formatter reflows them.
+- Devlog posts (@ivol_devlog) for this project always include a direct link to the published release, above the repository link: `📦 Скачать: https://github.com/oiv-an/ivol-keyboard/releases/tag/vX.Y.Z`. Ivan (2026-12-24): «добавь ещё ссылку на релиз, чтобы люди могли сразу скачать».
+- Never ask Ivan to connect the phone over USB and do not block a release on a USB test. Flow: build, check the APK, publish the release, Ivan taps "Update" in the app and tests there. State plainly what was not tested on a phone. Ivan (2026-12-24): «не нужно через USB подключать ... Я все обновления делаю только обновлением. То есть ты поставил, залил, я на телефоне нажал "Обновить" — всё.»

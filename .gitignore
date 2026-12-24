@@ -21,3 +21,4 @@ app/libs/*.aar
 
 # llama.cpp sources are downloaded by tools/fetch-llama-cpp.sh
 third_party/llama.cpp/
+third_party/llama.cpp-2bit/

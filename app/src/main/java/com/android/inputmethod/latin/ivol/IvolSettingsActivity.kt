@@ -647,26 +647,42 @@ class IvolSettingsActivity : Activity() {
     private fun refreshTranslate() {
         val box = translateBox ?: return
         box.removeAllViews()
-        val hy = IvolLlm.isSelected(this)
-        val installed = IvolLlm.isInstalled(this)
-        val used = IvolLlm.usedBytes(this)
-        box.addView(translatorRow("Google ML Kit", "Быстрый · словари ~30 МБ на язык", !hy, null) {
-            IvolLlm.select(this, false)
+        val chosen = IvolLlm.selected(this)
+        box.addView(translatorRow("Google ML Kit", "Быстрый · словари ~30 МБ на язык", chosen == null, null) {
+            IvolLlm.select(this, null)
         })
-        val status = when {
-            IvolLlm.downloading -> "скачивается ${IvolLlm.downloadProgress}%"
-            installed -> "скачана, ${GigaAmVoice.mb(used)}"
-            used > 0 -> "скачана частично (${GigaAmVoice.mb(used)} из ${GigaAmVoice.mb(IvolLlm.SIZE)})"
-            else -> "не скачана, ${GigaAmVoice.mb(IvolLlm.SIZE)}"
+        for (m in IvolLlm.MODELS) {
+            if (!IvolLlm.isSupported(m)) continue
+            val installed = IvolLlm.isInstalled(this, m)
+            val used = IvolLlm.usedBytes(this, m)
+            val downloading = IvolLlm.downloadingId == m.id
+            val status = when {
+                downloading -> "скачивается ${IvolLlm.downloadProgress}%"
+                installed -> "скачана, ${GigaAmVoice.mb(used)}"
+                used > 0 -> "скачана частично (${GigaAmVoice.mb(used)} из ${GigaAmVoice.mb(m.size)})"
+                else -> "не скачана, ${GigaAmVoice.mb(m.size)}"
+            }
+            val action = when {
+                downloading -> null
+                installed || (used > 0 && m != chosen) -> smallButton("Удалить") { confirmDeleteTranslator(m) }
+                else -> smallButton("Скачать") { chooseTranslator(m) }
+            }
+            box.addView(translatorRow(m.title, "${m.info} · $status", m == chosen, action) { chooseTranslator(m) })
         }
-        val action = when {
-            IvolLlm.downloading -> null
-            installed || used > 0 -> smallButton("Удалить") { confirmDeleteTranslator() }
-            else -> smallButton("Скачать") { IvolLlm.download(this) }
-        }
-        box.addView(translatorRow(IvolLlm.TITLE, "Точнее, но медленнее, ~2 ГБ памяти · $status", hy, action) {
-            IvolLlm.select(this, true)
-        })
+    }
+
+    /** Only one Hy-MT2 build is kept: ask before a downloaded one is replaced. */
+    private fun chooseTranslator(m: IvolLlm.Model) {
+        val other = IvolLlm.MODELS.firstOrNull { it != m && IvolLlm.isInstalled(this, it) }
+        if (other == null) { IvolLlm.select(this, m); return }
+        AlertDialog.Builder(this, dialogTheme)
+            .setTitle("Перейти на ${m.title}?")
+            .setMessage("${other.title} удалится (${GigaAmVoice.mb(other.size)}), " +
+                "${m.title} скачается (${GigaAmVoice.mb(m.size)}). Пока идёт загрузка, переводит Google.")
+            .setPositiveButton("Перейти") { _, _ -> IvolLlm.select(this, m) }
+            .setNegativeButton("Отмена", null)
+            .setOnDismissListener { refreshTranslate() }
+            .show()
     }
 
     private fun translatorRow(
@@ -694,11 +710,11 @@ class IvolSettingsActivity : Activity() {
         if (action != null) addView(action.apply { setPadding(dp(12), dp(8), 0, dp(8)) })
     }
 
-    private fun confirmDeleteTranslator() {
+    private fun confirmDeleteTranslator(m: IvolLlm.Model) {
         AlertDialog.Builder(this, dialogTheme)
-            .setTitle("Удалить ${IvolLlm.TITLE}?")
-            .setMessage("Освободится ${GigaAmVoice.mb(IvolLlm.usedBytes(this))}. Переводить будет Google ML Kit.")
-            .setPositiveButton("Удалить") { _, _ -> IvolLlm.delete(this) }
+            .setTitle("Удалить ${m.title}?")
+            .setMessage("Освободится ${GigaAmVoice.mb(IvolLlm.usedBytes(this, m))}. Переводить будет Google ML Kit.")
+            .setPositiveButton("Удалить") { _, _ -> IvolLlm.delete(this, m) }
             .setNegativeButton("Отмена", null)
             .show()
     }

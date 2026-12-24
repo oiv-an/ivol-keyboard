@@ -14,23 +14,63 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 
+/** Native side of one model build; each implementation has its own library. */
+internal interface LlmBridge {
+    val lib: String
+    fun nativeLoad(path: String, libDir: String, threads: Int, ctxTokens: Int): Long
+    fun nativeGenerate(handle: Long, prompt: ByteArray): ByteArray?
+    fun nativeSetCancel(cancel: Boolean)
+    fun nativeFree(handle: Long)
+}
+
+/** Official llama.cpp. */
+internal object LlmFull : LlmBridge {
+    override val lib = "ivol_llm"
+    external override fun nativeLoad(path: String, libDir: String, threads: Int, ctxTokens: Int): Long
+    external override fun nativeGenerate(handle: Long, prompt: ByteArray): ByteArray?
+    external override fun nativeSetCancel(cancel: Boolean)
+    external override fun nativeFree(handle: Long)
+}
+
+/** llama.cpp with the 2-bit kernels of PR #19357. */
+internal object LlmLight : LlmBridge {
+    override val lib = "ivol_llm_light"
+    external override fun nativeLoad(path: String, libDir: String, threads: Int, ctxTokens: Int): Long
+    external override fun nativeGenerate(handle: Long, prompt: ByteArray): ByteArray?
+    external override fun nativeSetCancel(cancel: Boolean)
+    external override fun nativeFree(handle: Long)
+}
+
 /**
- * IVOL: optional on-device translation model, Tencent Hy-MT2 1.8B (Q4_K_M) on llama.cpp.
- * Chosen and downloaded in the settings; until it is installed, ML Kit does the translation.
+ * IVOL: optional on-device translation model, Tencent Hy-MT2 1.8B on llama.cpp, in two builds:
+ * full (Q4_K_M) and light (2-bit, for weaker phones). Only one build is kept on the phone:
+ * choosing one deletes the other. Until the chosen one is installed, ML Kit does the translation.
  * The model stays in memory after a translation and is unloaded after [IDLE_RELEASE_MS].
  */
 object IvolLlm {
     private const val TAG = "IvolLlm"
-    const val TITLE = "Hy-MT2 1.8B (Tencent)"
-    const val SIZE = 1_133_080_448L
-    private const val FILE = "Hy-MT2-1.8B-Q4_K_M.gguf"
-    private const val SHA256 = "dc5f44fcf1fa496ee7ad725982c0c8c553a4de00259b53af84c4b89fb0c06699"
-    private const val URL_MODEL = "https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/" +
-        "6c541cd9ceb0f6ae60efb2c29fb597a498203db1/$FILE"
+
+    class Model internal constructor(
+        val id: String, val title: String, val info: String,
+        val size: Long, internal val file: String, internal val sha256: String,
+        internal val url: String, internal val bridge: LlmBridge,
+    )
+
+    @JvmField val MODELS = listOf(
+        Model("hymt2", "Hy-MT2 1.8B", "Самая точная · ~1,2 ГБ памяти",
+            1_133_080_448L, "Hy-MT2-1.8B-Q4_K_M.gguf",
+            "dc5f44fcf1fa496ee7ad725982c0c8c553a4de00259b53af84c4b89fb0c06699",
+            "https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/6c541cd9ceb0f6ae60efb2c29fb597a498203db1/",
+            LlmFull),
+        Model("hymt2_light", "Hy-MT2 1.8B Lite", "Для телефонов послабее · ~0,7 ГБ памяти",
+            600_534_880L, "Hy-MT2-1.8B-2Bit.gguf",
+            "dcc33bbae9b28d923c8c76a64f6157840841d26f8774f3dfd770d5fabeeb1cd7",
+            "https://huggingface.co/tencent/Hy-MT2-1.8B-2Bit-GGUF/resolve/10cc66c60cb75a65f7aae63990db318fdcad9ca0/",
+            LlmLight),
+    )
 
     private const val PREF_ENGINE = "engine"
     private const val ENGINE_GOOGLE = "google"
-    private const val ENGINE_HYMT2 = "hymt2"
 
     private const val THREADS = 4
     private const val CTX_TOKENS = 4096
@@ -50,12 +90,16 @@ object IvolLlm {
 
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "IvolLlmWorker") }
+    private val downloader = Executors.newSingleThreadExecutor { Thread(it, "IvolLlmDownload") }
     private var handle = 0L // worker only
-    @Volatile private var libLoaded = false
+    private var loaded: Model? = null // worker only: model of [handle]
+    private val libs = java.util.concurrent.CopyOnWriteArraySet<LlmBridge>() // loaded libraries
     @Volatile private var generation = 0 // incremented on release: older jobs stop
 
-    @Volatile var downloading = false
+    /** Model being downloaded now, null if none. */
+    @Volatile var downloadingId: String? = null
         private set
+    @Volatile private var downloadToken = 0 // incremented when a download is started or replaced
     @Volatile var downloadProgress = 0
         private set
     /** Settings screen refresh callback, main thread. */
@@ -68,76 +112,110 @@ object IvolLlm {
     private fun prefs(ctx: Context) =
         ctx.applicationContext.getSharedPreferences("ivol_translate", Context.MODE_PRIVATE)
 
-    fun isSelected(ctx: Context) = prefs(ctx).getString(PREF_ENGINE, ENGINE_GOOGLE) == ENGINE_HYMT2
+    /** Chosen model, or null when ML Kit translates. */
+    fun selected(ctx: Context): Model? {
+        val id = prefs(ctx).getString(PREF_ENGINE, ENGINE_GOOGLE)
+        return MODELS.firstOrNull { it.id == id }
+    }
 
-    /** Use Hy-MT2 ([on]) or ML Kit. Choosing Hy-MT2 downloads it when it is missing. */
-    fun select(ctx: Context, on: Boolean) {
-        prefs(ctx).edit().putString(PREF_ENGINE, if (on) ENGINE_HYMT2 else ENGINE_GOOGLE).apply()
-        if (on && !isInstalled(ctx)) download(ctx)
-        if (!on) release()
+    /** The light build is compiled for CPUs with the dot product instructions (ARMv8.2+). */
+    private val hasDotProd by lazy {
+        runCatching { File("/proc/cpuinfo").readText().contains("asimddp") }.getOrDefault(false)
+    }
+    fun isSupported(m: Model) = m.bridge !== LlmLight || hasDotProd
+
+    /** Use [m], or ML Kit when null. Choosing a model downloads it and deletes the other one. */
+    fun select(ctx: Context, m: Model?) {
+        val app = ctx.applicationContext
+        if (selected(app) != m) release()
+        prefs(app).edit().putString(PREF_ENGINE, m?.id ?: ENGINE_GOOGLE).apply()
+        if (m != null) {
+            MODELS.filter { it !== m }.forEach { removeFiles(app, it) }
+            if (!isInstalled(app, m)) download(app, m)
+        }
         notifyChanged()
     }
 
-    /** True when a translation into [to] has to go through this model. */
-    fun handles(ctx: Context, to: String) = to in LANGS && isSelected(ctx) && isInstalled(ctx)
+    /** True when a translation into [to] has to go through the chosen model. */
+    fun handles(ctx: Context, to: String): Boolean {
+        val m = selected(ctx) ?: return false
+        return to in LANGS && isSupported(m) && isInstalled(ctx, m)
+    }
 
     // ---------------- files ----------------
 
-    private fun modelFile(ctx: Context) = File(ctx.filesDir, "hymt2/$FILE")
-    private fun partFile(ctx: Context) = File(ctx.filesDir, "hymt2/$FILE.part")
+    private fun modelFile(ctx: Context, m: Model) = File(ctx.filesDir, "hymt2/${m.file}")
+    private fun partFile(ctx: Context, m: Model) = File(ctx.filesDir, "hymt2/${m.file}.part")
 
     /** The final name appears only after the checksum was verified. */
-    fun isInstalled(ctx: Context) = modelFile(ctx).exists()
-    fun usedBytes(ctx: Context) = modelFile(ctx).length() + partFile(ctx).length()
+    fun isInstalled(ctx: Context, m: Model) = modelFile(ctx, m).exists()
+    fun usedBytes(ctx: Context, m: Model) = modelFile(ctx, m).length() + partFile(ctx, m).length()
 
-    fun delete(ctx: Context) {
-        if (downloading) { toast(ctx, "Модель сейчас скачивается: $downloadProgress%"); return }
+    /** Delete [m] on the user's request; ML Kit translates if it was the chosen one. */
+    fun delete(ctx: Context, m: Model) {
         val app = ctx.applicationContext
-        select(app, false)
-        worker.execute {
-            unload()
-            modelFile(app).delete()
-            partFile(app).delete()
-            notifyChanged()
+        if (selected(app) == m) select(app, null)
+        removeFiles(app, m)
+    }
+
+    /** Stops the download of [m] and deletes its files, after the jobs that still use them. */
+    private fun removeFiles(app: Context, m: Model) {
+        if (downloadingId == m.id) { downloadToken++; downloadingId = null }
+        downloader.execute {
+            partFile(app, m).delete()
+            worker.execute {
+                // Chosen again in the meantime: the file is needed.
+                if (selected(app) != m) {
+                    if (loaded == m) unload()
+                    modelFile(app, m).delete()
+                }
+                notifyChanged()
+            }
         }
     }
 
-    fun download(ctx: Context) {
-        if (downloading) return
-        val app = ctx.applicationContext
-        val need = SIZE - partFile(app).length() + 100_000_000
-        if (app.filesDir.usableSpace < need) {
-            toast(app, "Мало места для $TITLE: нужно ещё ${GigaAmVoice.mb(need)}")
+    private fun download(app: Context, m: Model) {
+        if (downloadingId == m.id) return
+        // The other model is being deleted, its space becomes free.
+        val freed = MODELS.filter { it !== m }.sumOf { usedBytes(app, it) }
+        val need = m.size - partFile(app, m).length() + 100_000_000
+        if (app.filesDir.usableSpace + freed < need) {
+            toast(app, "Мало места для ${m.title}: нужно ${GigaAmVoice.mb(need)}")
             return
         }
-        downloading = true
+        val token = ++downloadToken
+        downloadingId = m.id
         downloadProgress = 0
         notifyChanged()
-        Thread({
+        downloader.execute {
             var ok = false
             for (attempt in 1..DOWNLOAD_ATTEMPTS) {
+                if (token != downloadToken) break
                 try {
-                    fetch(app)
+                    fetch(app, m, token)
                     ok = true
                     break
                 } catch (e: Throwable) {
                     Log.e(TAG, "download attempt $attempt failed", e)
-                    if (attempt < DOWNLOAD_ATTEMPTS) SystemClock.sleep(3000L * attempt)
+                    if (attempt < DOWNLOAD_ATTEMPTS && token == downloadToken) SystemClock.sleep(3000L * attempt)
                 }
             }
-            downloading = false
+            if (token == downloadToken) {
+                downloadingId = null
+                toast(app, if (ok) "${m.title} скачана" else "Не удалось скачать ${m.title}")
+            }
             notifyChanged()
-            toast(app, if (ok) "$TITLE скачана" else "Не удалось скачать $TITLE")
-        }, "IvolLlmDownload").start()
+        }
     }
 
-    private fun fetch(ctx: Context) {
-        val part = partFile(ctx)
+    private fun fetch(ctx: Context, m: Model, token: Int) {
+        if (isInstalled(ctx, m)) return
+        val part = partFile(ctx, m)
         part.parentFile!!.mkdirs()
-        if (part.length() > SIZE) part.delete()
+        if (part.length() > m.size) part.delete()
         var have = part.length()
-        if (have < SIZE) {
-            val conn = URL(URL_MODEL).openConnection() as HttpURLConnection
+        if (have < m.size) {
+            val conn = URL(m.url + m.file).openConnection() as HttpURLConnection
             conn.connectTimeout = 15_000
             conn.readTimeout = 30_000
             if (have > 0) conn.setRequestProperty("Range", "bytes=$have-")
@@ -148,12 +226,13 @@ object IvolLlm {
                     FileOutputStream(part, have > 0).use { out ->
                         val buf = ByteArray(128 * 1024)
                         while (true) {
+                            if (token != downloadToken) throw IOException("cancelled")
                             val n = input.read(buf)
                             if (n < 0) break
                             out.write(buf, 0, n)
                             have += n
-                            val p = (have * 100 / SIZE).toInt()
-                            if (p != downloadProgress) { downloadProgress = p; notifyChanged() }
+                            val p = (have * 100 / m.size).toInt()
+                            if (p != downloadProgress && token == downloadToken) { downloadProgress = p; notifyChanged() }
                         }
                     }
                 }
@@ -161,9 +240,9 @@ object IvolLlm {
                 conn.disconnect()
             }
         }
-        if (part.length() != SIZE) throw IOException("incomplete: ${part.length()} of $SIZE")
-        if (sha256(part) != SHA256) { part.delete(); throw IOException("sha256 mismatch") }
-        if (!part.renameTo(modelFile(ctx))) throw IOException("rename failed")
+        if (part.length() != m.size) throw IOException("incomplete: ${part.length()} of ${m.size}")
+        if (sha256(part) != m.sha256) { part.delete(); throw IOException("sha256 mismatch") }
+        if (!part.renameTo(modelFile(ctx, m))) throw IOException("rename failed")
     }
 
     private fun sha256(file: File): String {
@@ -189,8 +268,8 @@ object IvolLlm {
         worker.execute {
             val t0 = SystemClock.elapsedRealtime()
             val result = try {
-                ensureLoaded(app)
-                nativeSetCancel(false)
+                val bridge = ensureLoaded(app)
+                bridge.nativeSetCancel(false)
                 val t1 = SystemClock.elapsedRealtime()
                 val out = StringBuilder()
                 for (c in chunks(text)) {
@@ -198,7 +277,7 @@ object IvolLlm {
                     val core = c.trim()
                     if (core.isEmpty()) { out.append(c); continue }
                     out.append(c.takeWhile { it.isWhitespace() })
-                    out.append(generate(core, LANGS.getValue(to)))
+                    out.append(generate(bridge, core, LANGS.getValue(to)))
                     out.append(c.takeLastWhile { it.isWhitespace() })
                 }
                 Log.i(TAG, "${text.length} chars -> $to: load ${t1 - t0} ms, " +
@@ -219,16 +298,16 @@ object IvolLlm {
     /** Stop the current translation and free the memory. */
     @JvmStatic fun release() {
         generation++
-        if (libLoaded) nativeSetCancel(true)
+        libs.forEach { it.nativeSetCancel(true) }
         main.removeCallbacks(idleRelease)
         worker.execute { unload() }
     }
 
-    private fun generate(text: String, lang: String): String {
+    private fun generate(bridge: LlmBridge, text: String, lang: String): String {
         // Prompt from the model card in the model's chat format; the tokenizer adds the BOS token.
         val prompt = "<｜hy_User｜>Translate the following text into $lang. Note that you should " +
             "only output the translated result without any additional explanation:\n\n$text<｜hy_Assistant｜>"
-        val bytes = nativeGenerate(handle, prompt.toByteArray(Charsets.UTF_8))
+        val bytes = bridge.nativeGenerate(handle, prompt.toByteArray(Charsets.UTF_8))
             ?: throw IOException("generation failed")
         return String(bytes, Charsets.UTF_8).trim().ifEmpty { throw IOException("empty result") }
     }
@@ -252,19 +331,24 @@ object IvolLlm {
         return out
     }
 
-    private fun ensureLoaded(ctx: Context) {
-        if (handle != 0L) return
-        if (!libLoaded) { System.loadLibrary("ivol_llm"); libLoaded = true }
-        handle = nativeLoad(modelFile(ctx).absolutePath, ctx.applicationInfo.nativeLibraryDir,
+    private fun ensureLoaded(ctx: Context): LlmBridge {
+        val m = selected(ctx) ?: throw IOException("no model chosen")
+        if (loaded == m) return m.bridge
+        unload()
+        if (libs.none { it === m.bridge }) { System.loadLibrary(m.bridge.lib); libs.add(m.bridge) }
+        handle = m.bridge.nativeLoad(modelFile(ctx, m).absolutePath, ctx.applicationInfo.nativeLibraryDir,
             THREADS, CTX_TOKENS)
         if (handle == 0L) throw IOException("model load failed")
+        loaded = m
+        return m.bridge
     }
 
     private fun unload() {
-        if (handle == 0L) return
-        nativeFree(handle)
+        val m = loaded ?: return
+        m.bridge.nativeFree(handle)
         handle = 0L
-        Log.i(TAG, "model unloaded")
+        loaded = null
+        Log.i(TAG, "${m.id} unloaded")
     }
 
     private fun notifyChanged() { main.post { settingsListener?.run() } }
@@ -273,9 +357,4 @@ object IvolLlm {
         val app = ctx.applicationContext
         main.post { Toast.makeText(app, text, Toast.LENGTH_LONG).show() }
     }
-
-    @JvmStatic private external fun nativeLoad(path: String, libDir: String, threads: Int, ctxTokens: Int): Long
-    @JvmStatic private external fun nativeGenerate(handle: Long, prompt: ByteArray): ByteArray?
-    @JvmStatic private external fun nativeSetCancel(cancel: Boolean)
-    @JvmStatic private external fun nativeFree(handle: Long)
 }
