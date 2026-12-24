@@ -712,8 +712,17 @@ public final class SuggestionStripView extends RelativeLayout implements OnClick
         };
     }
 
+    // IVOL: a toolbar action must not be followed by word suggestions replacing the icons.
+    private static void ivolKeepToolbar() {
+        final com.android.inputmethod.latin.LatinIME ime =
+                com.android.inputmethod.latin.ivol.ClipboardHistory.getIme();
+        if (ime != null) ime.ivolStopTyping();
+    }
+
     private void onIvolClick(final View view) {
         final int id = view.getId();
+        // Suggested words have no id, only the toolbar buttons do.
+        if (id != View.NO_ID) ivolKeepToolbar();
         if (id == R.id.ivol_tb_clipboard) {
             // IVOL: lit button (fresh copy) pastes at once; otherwise the history panel.
             if (com.android.inputmethod.latin.ivol.ClipboardHistory.pasteFresh()) {

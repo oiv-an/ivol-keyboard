@@ -972,6 +972,8 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
     @SuppressWarnings("deprecation")
     void onStartInputViewInternal(final EditorInfo editorInfo, final boolean restarting) {
         super.onStartInputView(editorInfo, restarting);
+        // IVOL: some apps restart input while the user types, so only a new field resets this.
+        if (!restarting) ivolStopTyping();
         // IVOL: light up the clipboard button if something was copied a moment ago.
         com.android.inputmethod.latin.ivol.ClipboardHistory.checkFresh();
         // IVOL (experimental): AI suggestions row for the new field.
@@ -1159,8 +1161,18 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         setNavigationBarVisibility(isInputViewShown());
     }
 
+    // IVOL: word suggestions replace the toolbar icons only while the user is typing. Toolbar
+    // actions, inserted text (translation, AI, dictation, paste) and cursor moves keep the icons.
+    private boolean mIvolTyping;
+
+    /** IVOL: keep the toolbar icons until the next typed key. */
+    public void ivolStopTyping() {
+        mIvolTyping = false;
+    }
+
     /** IVOL: commit the word being typed before voice text is inserted. */
     public void ivolCommitTypedForExternalInput() {
+        ivolStopTyping();
         mInputLogic.commitTyped(mSettings.getCurrent(), LastComposedWord.NOT_A_SEPARATOR);
         mInputLogic.mConnection.finishComposingText();
     }
@@ -1213,6 +1225,7 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
      * replaces it).
      */
     public void ivolVoiceEdit(final int deleteBefore, final String insert) {
+        ivolStopTyping();
         final RichInputConnection c = mInputLogic.mConnection;
         // Close any word LatinIME may have re-opened for suggestions (keeps WordComposer in sync).
         mInputLogic.commitTyped(mSettings.getCurrent(), LastComposedWord.NOT_A_SEPARATOR);
@@ -1311,6 +1324,8 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         if (isInputViewShown()
                 && mInputLogic.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd,
                         settingsValues)) {
+            // IVOL: the cursor was moved by something other than typing.
+            ivolStopTyping();
             mKeyboardSwitcher.requestUpdatingShiftState(getCurrentAutoCapsState(),
                     getCurrentRecapitalizeState());
         }
@@ -1681,6 +1696,9 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
             com.android.inputmethod.latin.ivol.GigaAmVoice.onShortcutKey(this);
             return;
         }
+        if (event.mCodePoint > 0 || Constants.CODE_DELETE == event.mKeyCode) {
+            mIvolTyping = true;
+        }
         final InputTransaction completeInputTransaction =
                 mInputLogic.onCodeInput(mSettings.getCurrent(), event,
                         mKeyboardSwitcher.getKeyboardShiftMode(),
@@ -1710,6 +1728,7 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
     // Called from PointerTracker through the KeyboardActionListener interface
     @Override
     public void onTextInput(final String rawText) {
+        mIvolTyping = true;
         // TODO: have the keyboard pass the correct key code when we need it.
         final Event event = Event.createSoftwareTextEvent(rawText, Constants.CODE_OUTPUT_TEXT);
         final InputTransaction completeInputTransaction =
@@ -1721,6 +1740,7 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
 
     @Override
     public void onStartBatchInput() {
+        mIvolTyping = true;
         mInputLogic.onStartBatchInput(mSettings.getCurrent(), mKeyboardSwitcher, mHandler);
         mGestureConsumer.onGestureStarted(
                 mRichImm.getCurrentSubtypeLocale(),
@@ -1816,6 +1836,13 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
             return;
         }
 
+        // IVOL: the user is not typing -> leave the toolbar icons in place.
+        if (!mIvolTyping && !suggestedWords.isEmpty()) {
+            mSuggestionStripView.setSuggestions(SuggestedWords.getEmptyInstance(),
+                    mRichImm.getCurrentSubtype().isRtlSubtype());
+            return;
+        }
+
         // IVOL: no next-word predictions ("Привет"...) in an empty field — words appear
         // only once the user starts typing.
         if (suggestedWords.isPrediction() && !suggestedWords.isEmpty()) {
@@ -1880,6 +1907,7 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
     // interface
     @Override
     public void pickSuggestionManually(final SuggestedWordInfo suggestionInfo) {
+        mIvolTyping = true;
         final InputTransaction completeInputTransaction = mInputLogic.onPickSuggestionManually(
                 mSettings.getCurrent(), suggestionInfo,
                 mKeyboardSwitcher.getKeyboardShiftMode(),
