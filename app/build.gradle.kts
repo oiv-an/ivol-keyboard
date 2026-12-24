@@ -30,9 +30,11 @@ android {
         applicationId = "pro.ivol.keyboard"
         minSdk = 24
         targetSdk = 30
-        versionCode = 43
-        versionName = "0.9.14"
+        versionCode = 44
+        versionName = "0.10.0"
         ndk { abiFilters += listOf("arm64-v8a") }
+        // llama.cpp is split into several .so files, so they must share one C++ runtime.
+        externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_shared" } }
         // Public builds ship with empty AI settings; the user fills them in the app.
         buildConfigField("String", "IVOL_AI_BASE_URL", "\"\"")
         buildConfigField("String", "IVOL_AI_API_KEY", "\"\"")

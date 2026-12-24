@@ -91,6 +91,13 @@ APK подписан ключом разработчика; обновления
   языков — на панели появляются кнопки языков (RU, EN, PL, UA…), язык исходного текста
   определяется сам. Повторное нажатие возвращает исходный текст. Словарь перевода
   (Google ML Kit, ~30 МБ на язык) скачивается один раз при первом переводе на этот язык.
+  Вместо Google можно выбрать модель
+  [Hy-MT2 1.8B](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF) от Tencent (Настройки →
+  «Кнопка перевода» → «Переводчик на телефоне»): скачивается один раз, 1,13 ГБ, работает без
+  интернета через [llama.cpp](https://github.com/ggml-org/llama.cpp). Она медленнее Google и
+  занимает ~2 ГБ оперативной памяти; через 10 минут без переводов выгружается. На Kirin 9020
+  короткая фраза переводится за 2–4 секунды, длинный текст (2300 знаков) — больше минуты.
+  Пока модель не скачана, и для языков, которых она не знает, переводит Google.
   Зажми кнопку и сдвинь палец вверх — выбор LOCAL (на телефоне) или LLM (твоя модель).
   Переключатель «Тап — перевод через нейросеть» (Настройки → «Кнопка перевода») делает
   обычный тап переводом через модель. «Дополнительные языки перевода» (там же) — отметь
@@ -141,10 +148,13 @@ APK подписан ключом разработчика; обновления
 # 1. Скачать AAR библиотеки sherpa-onnx (52 МБ, в репозиторий не входит)
 ./tools/fetch-sherpa-onnx.sh
 
-# 2. Указать путь к Android SDK
+# 2. Скачать исходники llama.cpp (в репозиторий не входят)
+./tools/fetch-llama-cpp.sh
+
+# 3. Указать путь к Android SDK
 echo "sdk.dir=/путь/к/android-sdk" > local.properties
 
-# 3. Собрать
+# 4. Собрать
 ./gradlew assembleDebug
 ```
 
@@ -225,7 +235,8 @@ adb shell run-as pro.ivol.keyboard.debug sh -c \
 | `GigaAmVoice.kt`                               | загрузка модели, запись звука, распознавание |
 | `IvolAi.kt`, `IvolAiPrefs.kt`                  | запросы к серверу OpenAI, настройки и промты |
 | `IvolAiSuggest.kt`                             | подсказки нейросети над строкой слов         |
-| `IvolTranslator.kt`                            | перевод через ML Kit                         |
+| `IvolTranslator.kt`                            | кнопка перевода, перевод через ML Kit        |
+| `IvolLlm.kt`, `cpp/ivol_llm.cpp`               | перевод моделью Hy-MT2 через llama.cpp       |
 | `IvolLanguages.kt`                             | включённые языки, загрузка словарей          |
 | `ClipboardHistory.kt`, `ClipboardPanelView.kt` | история буфера обмена                        |
 | `IvolSettingsActivity.kt`, `IvolPrefs.kt`      | экран настроек и его значения                |
@@ -242,6 +253,9 @@ adb shell run-as pro.ivol.keyboard.debug sh -c \
 
 - Код проекта и AOSP LatinIME — Apache License 2.0, см. [LICENSE](LICENSE) и [NOTICE](NOTICE).
 - sherpa-onnx — Apache License 2.0.
+- llama.cpp — MIT, © The ggml authors, текст лицензии в [NOTICE](NOTICE).
+- Модель Hy-MT2 1.8B — Apache License 2.0, Tencent, см.
+  [страницу модели](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF).
 - Модель GigaAM — лицензия владельца модели (Сбер), см. страницу модели.
 - Модель GigaAM v4 — MIT (Сбер, [GigaAM](https://github.com/salute-developers/GigaAM)); сборка
   для sherpa-onnx — неофициальная, от [Dmitriy-yiu](https://huggingface.co/Dmitriy-yiu/sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28).

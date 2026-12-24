@@ -42,6 +42,7 @@ class IvolSettingsActivity : Activity() {
     private var langsBox: LinearLayout? = null
     private var extBox: LinearLayout? = null
     private var voiceBox: LinearLayout? = null
+    private var translateBox: LinearLayout? = null
 
     // Themed colors (light / dark from IvolTheme, applied in attachBaseContext).
     private val bg by lazy { getColor(com.android.inputmethod.latin.R.color.ivol_t_bg) }
@@ -106,8 +107,10 @@ class IvolSettingsActivity : Activity() {
         IvolUpdater.onUpdateFound = { v, notes -> if (!isFinishing) showUpdateSheet(v, notes) }
         IvolLanguages.listener = Runnable { runOnUiThread { refreshLanguages() } }
         GigaAmVoice.settingsListener = Runnable { refreshVoice() }
+        IvolLlm.settingsListener = Runnable { refreshTranslate() }
         refreshLanguages()
         refreshVoice()
+        refreshTranslate()
         updateStatusView?.text = updateStatusText()
         // Back from "allow installing apps": continue the update the user started.
         if (IvolUpdater.pendingInstall && (android.os.Build.VERSION.SDK_INT < 26 ||
@@ -122,6 +125,7 @@ class IvolSettingsActivity : Activity() {
         IvolUpdater.onUpdateFound = null
         IvolLanguages.listener = null
         GigaAmVoice.settingsListener = null
+        IvolLlm.settingsListener = null
     }
 
     private fun scrollToAi() {
@@ -422,6 +426,17 @@ class IvolSettingsActivity : Activity() {
             })
         }))
 
+        // On-device translator: ML Kit or the downloadable Hy-MT2 model.
+        tr.addView(cardOf(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(label("Переводчик на телефоне"))
+            addView(LinearLayout(this@IvolSettingsActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                translateBox = this
+            })
+        }))
+        refreshTranslate()
+
         // Extra target languages: their flags appear in the long-press popup (model translation).
         val langsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         langsBox.addView(label("Дополнительные языки перевода"))
@@ -623,6 +638,67 @@ class IvolSettingsActivity : Activity() {
             .setMessage("Освободится ${GigaAmVoice.mb(GigaAmVoice.usedBytes(this, e))}. " +
                 "Если снова выбрать эту модель, она скачается заново при нажатии на микрофон.")
             .setPositiveButton("Удалить") { _, _ -> GigaAmVoice.delete(this, e.id) }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    // ---------------- On-device translator ----------------
+
+    private fun refreshTranslate() {
+        val box = translateBox ?: return
+        box.removeAllViews()
+        val hy = IvolLlm.isSelected(this)
+        val installed = IvolLlm.isInstalled(this)
+        val used = IvolLlm.usedBytes(this)
+        box.addView(translatorRow("Google ML Kit", "Быстрый · словари ~30 МБ на язык", !hy, null) {
+            IvolLlm.select(this, false)
+        })
+        val status = when {
+            IvolLlm.downloading -> "скачивается ${IvolLlm.downloadProgress}%"
+            installed -> "скачана, ${GigaAmVoice.mb(used)}"
+            used > 0 -> "скачана частично (${GigaAmVoice.mb(used)} из ${GigaAmVoice.mb(IvolLlm.SIZE)})"
+            else -> "не скачана, ${GigaAmVoice.mb(IvolLlm.SIZE)}"
+        }
+        val action = when {
+            IvolLlm.downloading -> null
+            installed || used > 0 -> smallButton("Удалить") { confirmDeleteTranslator() }
+            else -> smallButton("Скачать") { IvolLlm.download(this) }
+        }
+        box.addView(translatorRow(IvolLlm.TITLE, "Точнее, но медленнее, ~2 ГБ памяти · $status", hy, action) {
+            IvolLlm.select(this, true)
+        })
+    }
+
+    private fun translatorRow(
+        title: String, info: String, checked: Boolean, action: View?, onSelect: () -> Unit,
+    ): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, dp(4), 0, dp(4))
+        val radio = android.widget.RadioButton(this@IvolSettingsActivity).apply {
+            isChecked = checked
+            buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+            setOnClickListener { onSelect() }
+        }
+        addView(radio)
+        addView(LinearLayout(this@IvolSettingsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(this@IvolSettingsActivity).apply {
+                text = title; setTextColor(cText); textSize = 16f
+            })
+            addView(TextView(this@IvolSettingsActivity).apply {
+                text = info; setTextColor(sub); textSize = 12f
+            })
+            setOnClickListener { radio.performClick() }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (action != null) addView(action.apply { setPadding(dp(12), dp(8), 0, dp(8)) })
+    }
+
+    private fun confirmDeleteTranslator() {
+        AlertDialog.Builder(this, dialogTheme)
+            .setTitle("Удалить ${IvolLlm.TITLE}?")
+            .setMessage("Освободится ${GigaAmVoice.mb(IvolLlm.usedBytes(this))}. Переводить будет Google ML Kit.")
+            .setPositiveButton("Удалить") { _, _ -> IvolLlm.delete(this) }
             .setNegativeButton("Отмена", null)
             .show()
     }

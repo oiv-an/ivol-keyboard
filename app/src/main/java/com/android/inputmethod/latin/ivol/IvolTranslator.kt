@@ -19,7 +19,8 @@ import com.google.mlkit.nl.translate.TranslatorOptions
 import java.util.Locale
 
 /**
- * IVOL: on-device translation of the text in the field (Google ML Kit).
+ * IVOL: on-device translation of the text in the field (Google ML Kit, or Hy-MT2 via [IvolLlm]
+ * when it is chosen in the settings and downloaded).
  *
  * Translates the selection, or the whole field if nothing is selected.
  * - Only Russian + English switched on: one tap, direction is automatic (RU <-> EN).
@@ -132,6 +133,7 @@ object IvolTranslator {
     @JvmStatic fun release() {
         translators.values.forEach { runCatching { it.close() } }
         translators.clear()
+        IvolLlm.release()
     }
 
     // ---------------- internals ----------------
@@ -185,6 +187,14 @@ object IvolTranslator {
     private fun start(ime: LatinIME, src: Source, from: String, to: String) {
         if (busy) return
         busy = true
+        if (IvolLlm.handles(ime, to)) {
+            toast(ime, "Перевожу на ${nameIn(to)}…")
+            IvolLlm.translate(ime, src.text, to) { result ->
+                busy = false
+                if (result == null) toast(ime, "Hy-MT2: не удалось перевести") else finish(ime, src, result)
+            }
+            return
+        }
         val tr = translator(from, to)
         Log.i(TAG, "translate ${src.text.length} chars $from -> $to, selection=${src.selection}")
         val mm = RemoteModelManager.getInstance()
@@ -207,25 +217,27 @@ object IvolTranslator {
             }
             .addOnSuccessListener { result ->
                 busy = false
-                Log.i(TAG, "done: ${result.length} chars")
-                // Field must be unchanged since we read it.
-                val ic2 = ime.currentInputConnection ?: return@addOnSuccessListener
-                val nowSource = if (src.selection) ic2.getSelectedText(0)?.toString()
-                    else (ic2.getTextBeforeCursor(MAX_CHARS, 0)?.toString() ?: "") +
-                        (ic2.getTextAfterCursor(MAX_CHARS, 0)?.toString() ?: "")
-                if (nowSource != src.text) { toast(ime, "Текст изменился — перевод отменён"); return@addOnSuccessListener }
-                val b = if (src.selection) 0 else (ic2.getTextBeforeCursor(MAX_CHARS, 0)?.length ?: 0)
-                val a = if (src.selection) 0 else (ic2.getTextAfterCursor(MAX_CHARS, 0)?.length ?: 0)
-                replace(ime, src.selection, b, a, result)
-                lastOriginal = src.text
-                lastResult = result
-                lastWasSelection = src.selection
+                finish(ime, src, result)
             }
             .addOnFailureListener { e ->
                 busy = false
                 Log.e(TAG, "translate failed", e)
                 toast(ime, "Не удалось перевести: нужен интернет для первой загрузки словаря (~30 МБ)")
             }
+    }
+
+    /** Puts the translation into the field if its text is still the one we translated. */
+    private fun finish(ime: LatinIME, src: Source, result: String) {
+        Log.i(TAG, "done: ${result.length} chars")
+        val ic = ime.currentInputConnection ?: return
+        val before = if (src.selection) "" else ic.getTextBeforeCursor(MAX_CHARS, 0)?.toString() ?: ""
+        val after = if (src.selection) "" else ic.getTextAfterCursor(MAX_CHARS, 0)?.toString() ?: ""
+        val now = if (src.selection) ic.getSelectedText(0)?.toString() else before + after
+        if (now != src.text) { toast(ime, "Текст изменился — перевод отменён"); return }
+        replace(ime, src.selection, before.length, after.length, result)
+        lastOriginal = src.text
+        lastResult = result
+        lastWasSelection = src.selection
     }
 
     private fun replace(ime: LatinIME, selection: Boolean, before: Int, after: Int, text: String) {
