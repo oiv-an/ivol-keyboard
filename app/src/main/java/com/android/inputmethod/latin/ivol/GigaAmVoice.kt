@@ -613,10 +613,18 @@ object GigaAmVoice {
             onExternalSelectionChange()
             return
         }
-        // If the field no longer ends with what we emitted (app changed it), do not delete anything.
-        // If the field no longer ends with what we emitted (app/IME changed it), re-insert the full text.
-        if (current.isEmpty() || before == current) service.ivolVoiceEdit(del, ins)
-        else service.ivolVoiceEdit(0, target)
+        // The text before the cursor is not ours any more: the user tapped elsewhere or edited the text.
+        // Never re-insert the dictation at the new cursor, keep what is already shown and stop.
+        // onUpdateSelection alone misses this: the tap may hit a position where an earlier partial
+        // result ended, or its callback may arrive after this result.
+        // Web editors may turn our spaces into no-break ones, that is not a user edit.
+        if (current.isNotEmpty() && before?.replace('\u00A0', ' ') != current.replace('\u00A0', ' ')) {
+            Log.i(TAG, "cursor moved during dictation -> stop")
+            onExternalSelectionChange()
+            emitted = "" // the final result arrives in IDLE, where the call above does nothing
+            return
+        }
+        service.ivolVoiceEdit(del, ins)
         emitted = if (final) "" else target
     }
 

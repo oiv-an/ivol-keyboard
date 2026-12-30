@@ -30,8 +30,8 @@ android {
         applicationId = "pro.ivol.keyboard"
         minSdk = 24
         targetSdk = 30
-        versionCode = 45
-        versionName = "0.11.0"
+        versionCode = 46
+        versionName = "0.11.1"
         ndk { abiFilters += listOf("arm64-v8a") }
         // llama.cpp is split into several .so files, so they must share one C++ runtime.
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_shared" } }
