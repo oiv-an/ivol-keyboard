@@ -42,7 +42,12 @@
                     latin:keyWidth="28.0%p" />
                 <Key
                     latin:keyStyle="spaceKeyStyle"
-                    latin:keyWidth="21.0%p" />
+                    latin:keyWidth="14.0%p" />
+                <Key
+                    latin:keySpec="!icon/shortcut_key|!code/key_shortcut"
+                    latin:backgroundType="functional"
+                    latin:keyActionFlags="noKeyPreview"
+                    latin:keyWidth="7.0%p" />
                 <include
                     latin:keyboardLayout="@xml/key_period" />
                 <include
