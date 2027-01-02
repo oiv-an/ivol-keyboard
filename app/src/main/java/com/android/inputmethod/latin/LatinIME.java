@@ -188,7 +188,8 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         @Override
         public void onReceive(Context context, Intent intent) {
             final String action = intent.getAction();
-            if (ACTION_HIDE_SOFT_INPUT.equals(action)) {
+            final String expectedAction = context.getPackageName() + ".HIDE_SOFT_INPUT";
+            if (expectedAction.equals(action)) {
                 mIms.requestHideSelf(0 /* flags */);
             } else {
                 Log.e(TAG, "Unexpected intent " + intent);
@@ -630,14 +631,23 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         // Register to receive ringer mode change.
         final IntentFilter filter = new IntentFilter();
         filter.addAction(AudioManager.RINGER_MODE_CHANGED_ACTION);
-        registerReceiver(mRingerModeChangeReceiver, filter);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(mRingerModeChangeReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(mRingerModeChangeReceiver, filter);
+        }
 
         // Register to receive installation and removal of a dictionary pack.
         final IntentFilter packageFilter = new IntentFilter();
         packageFilter.addAction(Intent.ACTION_PACKAGE_ADDED);
         packageFilter.addAction(Intent.ACTION_PACKAGE_REMOVED);
         packageFilter.addDataScheme(SCHEME_PACKAGE);
-        registerReceiver(mDictionaryPackInstallReceiver, packageFilter);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(mDictionaryPackInstallReceiver, packageFilter,
+                    Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(mDictionaryPackInstallReceiver, packageFilter);
+        }
 
         final IntentFilter newDictFilter = new IntentFilter();
         newDictFilter.addAction(DictionaryPackConstants.NEW_DICTIONARY_INTENT_ACTION);
@@ -657,14 +667,15 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
             registerReceiver(mDictionaryDumpBroadcastReceiver, dictDumpFilter);
         }
 
+        final String hideAction = getPackageName() + ".HIDE_SOFT_INPUT";
         final IntentFilter hideSoftInputFilter = new IntentFilter();
-        hideSoftInputFilter.addAction(ACTION_HIDE_SOFT_INPUT);
+        hideSoftInputFilter.addAction(hideAction);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(mHideSoftInputReceiver, hideSoftInputFilter,
-                    PERMISSION_HIDE_SOFT_INPUT, null /* scheduler */, Context.RECEIVER_EXPORTED);
+                    hideAction, null /* scheduler */, Context.RECEIVER_EXPORTED);
         } else {
             registerReceiver(mHideSoftInputReceiver, hideSoftInputFilter,
-                    PERMISSION_HIDE_SOFT_INPUT, null /* scheduler */);
+                    hideAction, null /* scheduler */);
         }
 
         StatsUtils.onCreate(mSettings.getCurrent(), mRichImm);

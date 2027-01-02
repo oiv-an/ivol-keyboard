@@ -633,11 +633,22 @@ object GigaAmVoice {
     @SuppressLint("MissingPermission")
     private fun startRecording(ctx: Context): Boolean {
         val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val rec = try {
+        val bufSize = max(minBuf, SAMPLE_RATE)
+        var rec = try {
             AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT, max(minBuf, SAMPLE_RATE))
+                AudioFormat.ENCODING_PCM_16BIT, bufSize)
         } catch (e: Exception) {
-            Log.e(TAG, "AudioRecord failed", e); null
+            Log.e(TAG, "AudioRecord(VOICE_RECOGNITION) failed", e); null
+        }
+        if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) {
+            rec?.release()
+            Log.w(TAG, "VOICE_RECOGNITION unavailable, falling back to MIC")
+            rec = try {
+                AudioRecord(MediaRecorder.AudioSource.MIC, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT, bufSize)
+            } catch (e: Exception) {
+                Log.e(TAG, "AudioRecord(MIC) failed", e); null
+            }
         }
         if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) {
             rec?.release()

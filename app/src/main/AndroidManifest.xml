@@ -14,10 +14,7 @@
      limitations under the License.
 -->
 
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    
-    
-     android:versionCode="30">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
 
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
@@ -53,7 +50,7 @@
                               .setPackage("com.android.inputmethod.latin"));
                       }
          </pre> -->
-    <permission android:name="com.android.inputmethod.latin.HIDE_SOFT_INPUT"
+    <permission android:name="${applicationId}.HIDE_SOFT_INPUT"
          android:protectionLevel="signature"/>
 
     <!-- To query enabled input methods. -->
@@ -95,7 +92,8 @@
         </service>
 
         <service android:name="com.android.inputmethod.dictionarypack.DictionaryService"
-             android:label="@string/dictionary_service_name">
+             android:label="@string/dictionary_service_name"
+             android:exported="false">
         </service>
 
         <!-- Activities -->
